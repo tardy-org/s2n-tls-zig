@@ -2,9 +2,21 @@ const std = @import("std");
 const Build = std.Build;
 const log = std.log.scoped(.@"build.zig");
 
-pub fn build(b: *Build) void {
+const Crypto = enum {
+    aws_lc,
+    openssl,
+    platform,
+};
+
+pub fn build(b: *Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+
+    const tls = b.option(
+        Crypto,
+        "crypto",
+        "supported s2n crypto options (Default .aws_lc)",
+    ) orelse .aws_lc;
 
     const upstream = b.dependency("s2n_tls", .{
         .target = target,
@@ -76,17 +88,28 @@ pub fn build(b: *Build) void {
     });
     configureLib(s2n);
 
-    switch (s2n.rootModuleTarget().os.tag) {
-        .linux => {
-            const openssl = b.dependency("openssl", .{
+    switch (tls) {
+        .aws_lc => {
+            const aws_lc = try b.dependencyLazy("aws_lc", .{
                 .target = target,
                 .optimize = optimize,
             });
-            const openssl_lib = openssl.artifact("openssl");
+            const aws_lc_lib = aws_lc.artifact("crypto");
+            configureLib(aws_lc_lib);
+            mod.linkLibrary(aws_lc_lib);
+            mod.linkLibrary(aws_lc.artifact("ssl"));
+        },
+        .openssl => {
+            const openssl = try b.dependencyLazy("openssl", .{
+                .target = target,
+                .optimize = optimize,
+            });
+            const openssl_lib = openssl.artifact("crypto");
             configureLib(openssl_lib);
             mod.linkLibrary(openssl_lib);
+            mod.linkLibrary(openssl.artifact("ssl"));
         },
-        else => {
+        .platform => {
             log.info(
                 "On non-Linux platforms, you must provide libssl and libcrypto installed on system.",
                 .{},

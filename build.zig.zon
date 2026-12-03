@@ -6,11 +6,27 @@
     .dependencies = .{
         .s2n_tls = .{
             .url = "https://github.com/aws/s2n-tls/archive/refs/tags/v1.7.3.tar.gz",
-            .hash = "N-V-__8AANbWTQEm5AZ9wfcfgKj02jRiFd4LHkK2SdHvTPcE",
+            .hash = "s2n_tls-1.7.3-__8AAP0eJwCbggZbO3jMm56vud5Upkunc5wg0jtXrwIG",
+            .version = "1.7.3",
+            .paths = .{
+                "api/",
+                "crypto/",
+                "error/",
+                "stuffer/",
+                "tls/",
+                "utils/",
+            },
         },
+        .aws_lc = .{
+            .url = "git+https://github.com/tardy-org/aws-lc-zig?ref=main#5252c3eb12d6acbf1db89ca1f7bcb068bc69fed776ca84a584dc548ec038ad08",
+            .hash = "aws_lc-1.73.0-p6SGWNQ2AQAje6NC0Id8sE1rinL2WaAYmF11kfpgI2D4",
+            .lazy = true,
+        },
+        // Consider improving openssl build with https://codeberg.org/joshua-software-dev/openssl_zigbuild/src/branch/main/build.zig
         .openssl = .{
-            .url = "git+https://github.com/allyourcodebase/openssl?ref=3.3.2#6b318b447c8ff7529e3a2337a1df2a9b4816fee2",
-            .hash = "openssl-3.3.2-TC9C3Ze3ZABaKR5hc8KRnRPhTClKrKQKqTnXTUYkvmSR",
+            .url = "git+https://github.com/dzfrias/openssl-zig#303ff47bad5d3b4d55d5a85a7ca5053abba3e307",
+            .hash = "openssl-3.6.0-YymhPkUpAQBvGMYJLeoNCns4esnK4ysEzokvFoypRQv1",
+            .lazy = true,
         },
     },
     .paths = .{
