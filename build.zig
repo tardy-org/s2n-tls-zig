@@ -1,6 +1,7 @@
 const std = @import("std");
 const Build = std.Build;
 const log = std.log.scoped(.@"build.zig");
+const Dir = std.Io.Dir;
 
 const Crypto = enum {
     aws_lc,
@@ -110,12 +111,22 @@ pub fn build(b: *Build) !void {
             mod.linkLibrary(openssl.artifact("ssl"));
         },
         .platform => {
-            log.info(
-                "On non-Linux platforms, you must provide libssl and libcrypto installed on system.",
+            log.warn("Support for OpenSSL 4.0 will be limited in the future https://github.com/aws/s2n-tls/issues/5783", .{});
+            log.err(
+                \\TODO: update to s2n v1.7.11 to get temporary OpenSSL 4.0 working"
+            , .{});
+
+            const sys_crypto = b.systemIntegrationOption(
+                "crypto",
                 .{},
             );
-            mod.linkSystemLibrary("ssl", .{});
-            mod.linkSystemLibrary("crypto", .{});
+            const sys_ssl = b.systemIntegrationOption("ssl", .{});
+            if (sys_crypto and sys_ssl) {
+                mod.linkSystemLibrary("ssl", .{});
+                mod.linkSystemLibrary("crypto", .{});
+            } else {
+                std.process.fatal("To use platform systems integration for crypto use `-Dcrypto=platform -fsys=crypto -fsys=ssl`", .{});
+            }
         },
     }
 
@@ -134,14 +145,60 @@ pub fn build(b: *Build) !void {
     );
     check_step.dependOn(&check.step);
 
-    const s2n_h = b.addTranslateC(.{
-        .root_source_file = upstream.path("api/s2n.h"),
-        .target = target,
-        .optimize = optimize,
-    });
+    const generate_module = b.step(
+        "generate-module",
+        "generate/update api/s2n.zig module to latest",
+    );
+    b.declareDependencyStep(generate_module, "translate_c");
 
+    if (b.dependencyStep(
+        generate_module,
+        "translate_c",
+        .{
+            .target = target,
+            .optimize = .debug,
+        },
+    )) |translate_c| {
+        const api = Dir.openDir(
+            b.root().root_dir.handle,
+            b.graph.io,
+            "api/",
+            .{},
+        ) catch unreachable;
+        defer api.close(b.graph.io);
+
+        _ = api.statFile(
+            b.graph.io,
+            "s2n.zig",
+            .{},
+        ) catch |err| switch (err) {
+            error.FileNotFound => {
+                const Translator = (b.lazyImport(
+                    @This(),
+                    "translate_c",
+                ) orelse return).Translator;
+
+                const t: Translator = .init(b, translate_c, .{
+                    .c_source_file = upstream.path("api/s2n.h"),
+                    .target = target,
+                    .optimize = .debug,
+                });
+
+                const s2n_h = b.addUpdateSourceFiles();
+                s2n_h.addCopyFileToSource(
+                    t.output_file,
+                    "api/s2n.zig",
+                );
+                generate_module.dependOn(&s2n_h.step);
+            },
+            else => |e| {
+                log.err("Error: {t}", .{e});
+                std.process.exit(2);
+            },
+        };
+    }
     _ = b.addModule("s2n.h", .{
-        .root_source_file = s2n_h.getOutput(),
+        .root_source_file = b.path("api/s2n.zig"),
         .target = target,
         .optimize = optimize,
     });
