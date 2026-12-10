@@ -158,7 +158,7 @@ pub fn build(b: *Build) !void {
             .target = target,
             .optimize = .debug,
         },
-    )) |translate_c| {
+    )) |translate_c| blk: {
         _ = Dir.statFile(
             b.root().root_dir.handle,
             b.graph.io,
@@ -183,6 +183,8 @@ pub fn build(b: *Build) !void {
                         "api/s2n.zig",
                     );
                     generate_module.dependOn(&s2n_h.step);
+                    b.dependOnDirectoryContents(b.path("api/"));
+                    break :blk;
                 }
             },
             else => |e| {
@@ -190,6 +192,7 @@ pub fn build(b: *Build) !void {
                 std.process.exit(2);
             },
         };
+        b.dependOnFileContents(b.path("api/s2n.zig"));
     }
     _ = b.addModule("s2n.h", .{
         .root_source_file = b.path("api/s2n.zig"),
