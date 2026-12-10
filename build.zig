@@ -1,8 +1,8 @@
 const std = @import("std");
 const Build = std.Build;
-const log = std.log.scoped(.@"build.zig");
 const Dir = std.Io.Dir;
 
+const log = std.log.scoped(.@"build.zig");
 const Crypto = enum {
     aws_lc,
     openssl,
@@ -159,37 +159,31 @@ pub fn build(b: *Build) !void {
             .optimize = .debug,
         },
     )) |translate_c| {
-        const api = Dir.openDir(
+        _ = Dir.statFile(
             b.root().root_dir.handle,
             b.graph.io,
-            "api/",
-            .{},
-        ) catch unreachable;
-        defer api.close(b.graph.io);
-
-        _ = api.statFile(
-            b.graph.io,
-            "s2n.zig",
-            .{},
+            "api/s2n.zig",
+            .{ .follow_symlinks = false },
         ) catch |err| switch (err) {
             error.FileNotFound => {
-                const Translator = (b.lazyImport(
+                if (lazyImport(
+                    b,
                     @This(),
                     "translate_c",
-                ) orelse return).Translator;
+                )) |translate_build| {
+                    const t: translate_build.Translator = .init(b, translate_c, .{
+                        .c_source_file = upstream.path("api/s2n.h"),
+                        .target = target,
+                        .optimize = .debug,
+                    });
 
-                const t: Translator = .init(b, translate_c, .{
-                    .c_source_file = upstream.path("api/s2n.h"),
-                    .target = target,
-                    .optimize = .debug,
-                });
-
-                const s2n_h = b.addUpdateSourceFiles();
-                s2n_h.addCopyFileToSource(
-                    t.output_file,
-                    "api/s2n.zig",
-                );
-                generate_module.dependOn(&s2n_h.step);
+                    const s2n_h = b.addUpdateSourceFiles();
+                    s2n_h.addCopyFileToSource(
+                        t.output_file,
+                        "api/s2n.zig",
+                    );
+                    generate_module.dependOn(&s2n_h.step);
+                }
             },
             else => |e| {
                 log.err("Error: {t}", .{e});
@@ -410,3 +404,62 @@ const utils_src: []const []const u8 = &.{
     "s2n_socket.c",
     "s2n_timer.c",
 };
+
+pub inline fn lazyImport(
+    b: *std.Build,
+    /// The build.zig struct of the package importing the dependency.
+    /// When calling this function from the `build` function of a build.zig file's, you normally
+    /// pass `@This()`.
+    comptime asking_build_zig: type,
+    comptime dep_name: []const u8,
+) ?type {
+    const build_runner = @import("root");
+    const deps = build_runner.dependencies;
+
+    if (asking_build_zig == build_runner.root) {
+        inline for (deps.root_deps) |root_dep| {
+            if (comptime std.mem.eql(u8, root_dep[0], dep_name)) {
+                const pkg = @field(deps.packages, root_dep[1]);
+                return lazyImportPkg(b, pkg, dep_name);
+            }
+        }
+        @compileError("bad @dependencies source");
+    }
+
+    inline for (@typeInfo(deps.packages).@"struct".decl_names) |decl_name| {
+        const pkg = @field(deps.packages, decl_name);
+        if (@hasDecl(pkg, "build_zig") and
+            pkg.build_zig == asking_build_zig)
+        {
+            inline for (pkg.deps) |d| {
+                if (comptime std.mem.eql(u8, d[0], dep_name)) {
+                    const dep_pkg = @field(deps.packages, d[1]);
+                    return lazyImportPkg(b, dep_pkg, d[1]);
+                }
+            }
+        }
+    }
+    @compileError("bad @dependencies source");
+}
+
+inline fn lazyImportPkg(
+    b: *std.Build,
+    comptime pkg: anytype,
+    comptime pkg_hash: []const u8,
+) ?type {
+    // Presence of `available` field indicates laziness.
+    const available = !@hasDecl(pkg, "available") or
+        pkg.available;
+
+    if (!available) {
+        const interned_hash = b.graph.wip_configuration.addString(pkg_hash) catch @panic("OOM");
+        b.graph.unlazy_deps.put(b.graph.arena, interned_hash, {}) catch @panic("OOM");
+
+        return null;
+    }
+
+    return if (@hasDecl(pkg, "build_zig"))
+        pkg.build_zig
+    else
+        @compileError("dependency " ++ pkg_hash ++ " does not have a build.zig");
+}
