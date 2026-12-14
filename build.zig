@@ -149,18 +149,10 @@ pub fn build(b: *Build) !void {
         "generate-module",
         "generate/update api/s2n.zig module to latest",
     );
-    b.declareDependencyStep(generate_module, "translate_c");
 
-    if (b.dependencyStep(
-        generate_module,
-        "translate_c",
-        .{
-            .target = target,
-            .optimize = .debug,
-        },
-    )) |translate_c| blk: {
+    dir: {
         _ = Dir.statFile(
-            b.root().root_dir.handle,
+            b.root.root_dir.handle,
             b.graph.io,
             "api/s2n.zig",
             .{ .follow_symlinks = false },
@@ -171,7 +163,11 @@ pub fn build(b: *Build) !void {
                     @This(),
                     "translate_c",
                 )) |translate_build| {
-                    const t: translate_build.Translator = .init(b, translate_c, .{
+                    const translate_c = try b.dependencyLazy("translate_c", .{
+                        .target = target,
+                        .optimize = .debug,
+                    });
+                    const t: translate_build.Translator = .init(translate_c, .{
                         .c_source_file = upstream.path("api/s2n.h"),
                         .target = target,
                         .optimize = .debug,
@@ -184,7 +180,7 @@ pub fn build(b: *Build) !void {
                     );
                     generate_module.dependOn(&s2n_h.step);
                     b.dependOnDirectoryContents(b.path("api/"));
-                    break :blk;
+                    break :dir;
                 }
             },
             else => |e| {
@@ -202,8 +198,8 @@ pub fn build(b: *Build) !void {
 }
 
 pub fn configureLib(lib: *Build.Step.Compile) void {
-    lib.function_sections = true;
-    lib.data_sections = true;
+    lib.link_function_sections = true;
+    lib.link_data_sections = true;
     lib.link_gc_sections = true;
     lib.compress_debug_sections = .zstd;
     lib.incremental = true;
